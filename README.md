@@ -340,7 +340,7 @@ Huntsman School of Business, Utah State University
 - 📧 Email: pedram.jahangiry@usu.edu
 - 🔗 [LinkedIn](https://www.linkedin.com/in/pedram-jahangiry-cfa-5778015a)
 - 📺 [YouTube Channel](https://www.youtube.com/channel/UCNDElcuuyX-2pSatVBDpJJQ)
-- 🐦 [Twitter/X](https://twitter.com/PedramJahangiry)
+- 🐦 [Twitter/X](https://x.com/pjalgo)
 
 **Office Hours**: By appointment
 
