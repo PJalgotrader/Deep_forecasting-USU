@@ -126,7 +126,7 @@ All datasets are available in the [`data/`](data/) directory.
 | **2 – 5** (time-series basics, ETS, ARIMA, ML forecasting, PyCaret) | Google Colab **or** your computer | Colab: nothing to install. Local: the **one** course environment below (`uv` or Conda) |
 | **6 – 7** (deep neural networks, RNN/LSTM) | **Google Colab** | Nothing to install. Use a GPU runtime (Runtime → Change runtime type → GPU) |
 | **8** (Prophet / NeuralProphet, optional) | Google Colab, or a small local environment of its own | See [Module 8](#module-8-optional-prophet-and-neuralprophet) below |
-| Nixtla material (final project) | Its own environment | [`miscellaneous/nixtla/requirements.txt`](Lectures%20and%20codes/miscellaneous/nixtla/requirements.txt) |
+| Nixtla material (final project) | Its own conda environment, Mac or Windows | [`miscellaneous/nixtla/INSTALL.md`](Lectures%20and%20codes/miscellaneous/nixtla/INSTALL.md) (uses [`requirements.txt`](Lectures%20and%20codes/miscellaneous/nixtla/requirements.txt)) |
 
 ### Option 1: Google Colab — easiest
 

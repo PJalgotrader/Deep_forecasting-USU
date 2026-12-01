@@ -19,23 +19,24 @@ from mlforecast.target_transforms import Differences
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 
-# Try to import optional ML libraries
+# Try to import optional ML libraries. Not only ImportError: on a Mac without Homebrew's libomp,
+# XGBoost raises XGBoostError and LightGBM raises OSError when they load.
 try:
     from xgboost import XGBRegressor
     XGBOOST_AVAILABLE = True
-except ImportError:
+except Exception:
     XGBOOST_AVAILABLE = False
 
 try:
     from lightgbm import LGBMRegressor
     LIGHTGBM_AVAILABLE = True
-except ImportError:
+except Exception:
     LIGHTGBM_AVAILABLE = False
 
 try:
     from catboost import CatBoostRegressor
     CATBOOST_AVAILABLE = True
-except ImportError:
+except Exception:
     CATBOOST_AVAILABLE = False
 
 

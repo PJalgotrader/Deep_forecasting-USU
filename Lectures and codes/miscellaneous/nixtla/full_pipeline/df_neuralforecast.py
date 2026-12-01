@@ -25,8 +25,27 @@ from neuralforecast.models import (
     TCN,
 )
 from neuralforecast.losses.pytorch import MSE, MAE
+import torch
 import warnings
 warnings.filterwarnings('ignore')
+
+
+def default_accelerator() -> str:
+    """'cpu' on an Apple Silicon Mac, 'auto' everywhere else.
+
+    On a Mac, Lightning picks the Apple GPU (MPS) by itself, and PyTorch cannot run
+    LSTM(recurrent=True) there ("LSTM with projections is not currently supported with MPS").
+    These networks are small, so the Mac's CPU trains them fine. An NVIDIA GPU is still used.
+    Pass accelerator='mps' (or 'gpu', 'cpu') to the forecaster to choose yourself.
+    """
+    return 'cpu' if torch.backends.mps.is_available() else 'auto'
+
+
+# On a Mac, PyTorch, scikit-learn, XGBoost and LightGBM each load their own OpenMP library.
+# In one process (the Streamlit app), PyTorch's first multi-threaded step after the other models
+# can freeze for good or crash. One PyTorch thread avoids it; these networks are small.
+if torch.backends.mps.is_available():
+    torch.set_num_threads(1)
 
 
 class NeuralForecastForecaster:
@@ -92,6 +111,7 @@ class NeuralForecastForecaster:
             'learning_rate': self.model_params.get('learning_rate', 0.001),
             'batch_size': self.model_params.get('batch_size', 32),
             'random_seed': self.model_params.get('random_seed', 42),
+            'accelerator': self.model_params.get('accelerator', default_accelerator()),
         }
 
         # Loss function

@@ -58,8 +58,7 @@ st.set_page_config(
 
 # Model configurations
 STATSFORECAST_MODELS = [
-    'arima', 'auto_arima', 'auto_ets', 'naive',
-    'seasonal_naive', 'random_walk_with_drift', 'window_average', 'seasonal_window_average'
+    'arima', 'auto_arima', 'auto_ets', 'naive', 'seasonal_naive', 'rw_drift'
 ]
 
 MLFORECAST_MODELS = [

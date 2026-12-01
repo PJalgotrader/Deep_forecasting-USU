@@ -169,10 +169,9 @@ So it depends on the scale of what you feed in: try both.
 
 ## 4. Setup
 
-Tested on 2026-11-30 with Python 3.12: statsforecast 2.1.1, mlforecast 1.1.0, neuralforecast 3.4.0,
-utilsforecast 0.2.17, scikit-learn 1.9.1, PyTorch 2.15. The pages and versions change; if something here no
-longer works, check for the latest installation video or ask your coding agent to set it up (give it the four
-package names and your operating system).
+**Step by step for Mac and Windows: [`../INSTALL.md`](../INSTALL.md).** One conda environment (`nixtla`, Python 3.12)
+runs these modules, the Streamlit app and the notebooks in `individual models`. It also covers an NVIDIA GPU on
+Windows and the two Mac issues the modules already handle (the LSTM on the CPU, one PyTorch thread).
 
 **Google Colab.** Nothing to set up but the install. Run this in the first cell, then restart the session
 (**Runtime → Restart session**):
@@ -180,34 +179,3 @@ package names and your operating system).
 ```python
 !pip install statsforecast mlforecast neuralforecast utilsforecast
 ```
-
-**Your computer, CPU only.** A fresh environment (venv, uv or conda) with Python 3.12, then the one line, or the
-whole folder's requirements (adds the Streamlit app and the gradient-boosting libraries):
-
-```bash
-pip install statsforecast mlforecast neuralforecast utilsforecast scikit-learn
-pip install -r ../requirements.txt
-```
-
-**Your computer, NVIDIA GPU.** Install PyTorch for your graphics card **first**; otherwise pip on Windows gives
-you the CPU-only build. You do not need the CUDA Toolkit: PyTorch brings its own CUDA runtime, so only an
-up-to-date NVIDIA driver is needed (`nvidia-smi` shows it).
-
-```bash
-conda create -n nixtla python=3.12 -y
-conda activate nixtla
-pip install torch --index-url https://download.pytorch.org/whl/cu132
-pip install statsforecast mlforecast neuralforecast utilsforecast scikit-learn ipykernel jupyter
-```
-
-`cu132` is the CUDA 13.2 build we tested; pick the one the selector at [pytorch.org](https://pytorch.org/get-started/locally/)
-gives you for your driver. PyTorch is installed with pip, not `conda install pytorch`: PyTorch no longer publishes
-packages on its conda channel. Check it:
-
-```python
-import torch
-print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else "")
-```
-
-The networks in these modules and in the walkthrough train fine on a laptop's processor; a GPU only helps with
-bigger models and longer series.
