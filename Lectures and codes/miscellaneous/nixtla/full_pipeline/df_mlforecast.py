@@ -3,11 +3,11 @@ df_mlforecast.py
 Production-ready MLForecast forecasting module.
 
 This module provides three forecasting strategies for ML models:
-1. One-step ahead forecasting (optimistic backtesting)
+1. One-step ahead forecasting (cross_validation with h=1: each forecast from real data)
 2. Multi-step recursive forecasting (iterative predictions)
 3. Multi-output direct forecasting (one model per horizon - via max_horizon)
 
-Author: Generated for Deep Forecasting Course
+Author: Dr. Pedram Jahangiry, Deep Forecasting course
 Models: XGBoost, LightGBM, RandomForest, CatBoost (if available)
 """
 
@@ -44,7 +44,7 @@ class MLForecastForecaster:
     Production-ready forecaster using MLForecast with tree-based models.
 
     Supports XGBoost, LightGBM, RandomForest, CatBoost with three forecasting modes:
-    - one_step: One-step ahead forecasting (h=1 iterative)
+    - one_step: One-step ahead forecasting (cross_validation, h=1, step_size=1)
     - multi_step: Multi-step recursive forecasting (default MLForecast behavior)
     - multi_output: Multi-output direct forecasting (via max_horizon parameter)
 
@@ -204,92 +204,65 @@ class MLForecastForecaster:
         test_df: pd.DataFrame,
         target_col: str = 'y',
         date_col: str = 'ds',
-        unique_id: str = 'series_1'
+        unique_id: str = 'series_1',
+        refit: Union[bool, int] = False
     ) -> Dict[str, Union[pd.DataFrame, Dict[str, float]]]:
         """
-        One-step ahead forecasting (h=1 iterative).
+        One-step ahead forecasting: every test period is forecast from the ACTUAL values before it.
 
-        For each timestamp in test set:
-        1. Train on actuals up to t-1
-        2. Predict ŷ(t)
-        3. Prediction does NOT feed into next step
-        4. Proceed iteratively
+        Runs MLForecast's cross_validation with h=1 and one window per test period (step_size=1), so
+        each forecast is exactly one step ahead of real data and no forecast is ever fed back in.
+        Same idea as the Nixtla walkthrough on the channel (Deep Forecasting 2027).
 
-        This is "optimistic backtesting" - most accurate but not real deployment.
+        refit=False (default): the model is trained once, on the training data, and then reused
+            for every window. The lag features of each window are built from the real values.
+        refit=True: the model is re-trained before every forecast (expanding window). Also one step
+            ahead, but 12 test months means 12 trainings.
+        refit=n (int): re-trained every n windows.
+
+        Docs: https://nixtlaverse.nixtla.io/mlforecast/forecast.html#mlforecast-cross_validation
 
         Parameters
         ----------
         train_df : pd.DataFrame
             Training data
         test_df : pd.DataFrame
-            Test data
-        target_col : str
-            Name of target column
-        date_col : str
-            Name of date column
+            Test data (its actual values are used as inputs for the later forecasts)
+        target_col, date_col : str
+            Names of the target and date columns
         unique_id : str
             Series identifier
+        refit : bool or int
+            See above.
 
         Returns
         -------
         dict
-            Dictionary with keys:
-            - 'forecasts': DataFrame with predictions
-            - 'metrics': Dictionary with MAE, MAPE, RMSE
+            'forecasts': DataFrame [unique_id, ds, y_true, y_pred]; 'metrics': MAE, RMSE, MAPE
         """
-        # Prepare data
         train_long = self._prepare_data(train_df, target_col, date_col, unique_id)
         test_long = self._prepare_data(test_df, target_col, date_col, unique_id)
+        full = pd.concat([train_long, test_long], ignore_index=True)
 
-        predictions = []
-        actuals = test_long['y'].values
-        dates = test_long['ds'].values
+        mlf = MLForecast(
+            models=[self._create_model()],
+            freq=self.freq,
+            lags=self.lags,
+            lag_transforms=self.lag_transforms,
+            date_features=self.date_features,
+            target_transforms=self.target_transforms
+        )
+        cv = mlf.cross_validation(df=full, n_windows=len(test_long), h=1, step_size=1, refit=refit)
 
-        # Iterative one-step forecasting
-        for i in range(len(test_long)):
-            # Use all actual data up to current point
-            if i == 0:
-                current_train = train_long.copy()
-            else:
-                current_train = pd.concat([
-                    train_long,
-                    test_long.iloc[:i]
-                ], ignore_index=True)
-
-            # Create MLForecast model
-            model = self._create_model()
-            mlf = MLForecast(
-                models=[model],
-                freq=self.freq,
-                lags=self.lags,
-                lag_transforms=self.lag_transforms,
-                date_features=self.date_features,
-                target_transforms=self.target_transforms
-            )
-
-            # Fit and predict h=1
-            mlf.fit(df=current_train)
-            forecast = mlf.predict(h=1)
-
-            # Extract prediction (column name depends on model type)
-            pred_col = forecast.columns[-1]  # Last column is the prediction
-            predictions.append(forecast[pred_col].values[0])
-
-        # Create forecast dataframe
+        # Columns other than these hold the model's forecasts
+        pred_col = [c for c in cv.columns if c not in ('unique_id', 'ds', 'cutoff', 'y')][0]
         forecast_df = pd.DataFrame({
-            'unique_id': [unique_id] * len(predictions),
-            'ds': dates,
-            'y_true': actuals,
-            'y_pred': predictions
+            'unique_id': unique_id,
+            'ds': cv['ds'].values,
+            'y_true': cv['y'].values,
+            'y_pred': cv[pred_col].values,
         })
-
-        # Calculate metrics
-        errors = actuals - np.array(predictions)
-        metrics = {
-            'mae': float(np.mean(np.abs(errors))),
-            'rmse': float(np.sqrt(np.mean(errors ** 2))),
-            'mape': float(np.mean(np.abs(errors / actuals)) * 100) if np.all(actuals != 0) else np.nan
-        }
+        metrics = evaluate_forecasts(forecast_df['y_true'].values, forecast_df['y_pred'].values)
 
         return {
             'forecasts': forecast_df,

@@ -3,11 +3,11 @@ df_neuralforecast.py
 Production-ready NeuralForecast forecasting module.
 
 This module provides three forecasting strategies for neural models:
-1. One-step ahead forecasting (h=1 iterative)
-2. Multi-step recursive forecasting (RNN/LSTM/GRU with recurrent=True)
+1. One-step ahead forecasting (cross_validation with h=1: each forecast from real data)
+2. Multi-step recursive forecasting (RNN/LSTM/GRU with recurrent=True; a loop for the others)
 3. Multi-output direct forecasting (default for most models like NBEATS, NHITS, MLP)
 
-Author: Generated for Deep Forecasting Course
+Author: Dr. Pedram Jahangiry, Deep Forecasting course
 Models: MLP, RNN, LSTM, GRU, NBEATS, NHITS, TCN, TFT, and more
 """
 
@@ -34,8 +34,8 @@ class NeuralForecastForecaster:
     Production-ready forecaster using NeuralForecast neural network models.
 
     Supports MLP, RNN, LSTM, GRU, NBEATS, NHITS, TCN with three forecasting modes:
-    - one_step: One-step ahead forecasting (h=1 iterative, refit for each step)
-    - multi_step: Multi-step recursive forecasting (RNN/LSTM/GRU with recurrent=True)
+    - one_step: One-step ahead forecasting (cross_validation, h=1, step_size=1)
+    - multi_step: Multi-step recursive forecasting (recurrent=True for RNN/LSTM/GRU, a loop for the others)
     - multi_output: Multi-output direct forecasting (default for NBEATS, NHITS, MLP, TCN)
 
     Parameters
@@ -233,88 +233,58 @@ class NeuralForecastForecaster:
         test_df: pd.DataFrame,
         target_col: str = 'y',
         date_col: str = 'ds',
-        unique_id: str = 'series_1'
+        unique_id: str = 'series_1',
+        refit: Union[bool, int] = False
     ) -> Dict[str, Union[pd.DataFrame, Dict[str, float]]]:
         """
-        One-step ahead forecasting (h=1 iterative, refit for each step).
+        One-step ahead forecasting: every test period is forecast from the ACTUAL values before it.
 
-        For each timestamp in test set:
-        1. Train on actuals up to t-1
-        2. Predict ŷ(t) with h=1
-        3. Prediction does NOT feed into next step
-        4. Proceed iteratively
+        Runs NeuralForecast's cross_validation with h=1 and one window per test period (step_size=1), so
+        each forecast is exactly one step ahead of real data and no forecast is ever fed back in.
+        Same idea as the Nixtla walkthrough on the channel (Deep Forecasting 2027).
 
-        This is "optimistic backtesting" - most accurate but not real deployment.
+        refit=False (default): the model is trained once, on the training data, and then reused
+            for every window. Each window's input is the real values before it.
+        refit=True: the model is re-trained before every forecast (expanding window). Also one step
+            ahead, but it trains a new network for every test period, which is slow.
+        refit=n (int): re-trained every n windows.
 
-        NOTE: This refits the model for each prediction, which is computationally
-        expensive but provides the most accurate one-step forecasts.
+        Docs: https://nixtlaverse.nixtla.io/neuralforecast/core.html#neuralforecast-cross_validation
 
         Parameters
         ----------
         train_df : pd.DataFrame
             Training data
         test_df : pd.DataFrame
-            Test data
-        target_col : str
-            Name of target column
-        date_col : str
-            Name of date column
+            Test data (its actual values are used as inputs for the later forecasts)
+        target_col, date_col : str
+            Names of the target and date columns
         unique_id : str
             Series identifier
+        refit : bool or int
+            See above.
 
         Returns
         -------
         dict
-            Dictionary with keys:
-            - 'forecasts': DataFrame with predictions
-            - 'metrics': Dictionary with MAE, MAPE, RMSE
+            'forecasts': DataFrame [unique_id, ds, y_true, y_pred]; 'metrics': MAE, RMSE, MAPE
         """
-        # Prepare data
         train_long = self._prepare_data(train_df, target_col, date_col, unique_id)
         test_long = self._prepare_data(test_df, target_col, date_col, unique_id)
+        full = pd.concat([train_long, test_long], ignore_index=True)
 
-        predictions = []
-        actuals = test_long['y'].values
-        dates = test_long['ds'].values
+        nf = NeuralForecast(models=[self._create_model(h=1, recurrent=False)], freq=self.freq)
+        cv = nf.cross_validation(df=full, n_windows=len(test_long), step_size=1, refit=refit)
 
-        # Iterative one-step forecasting
-        for i in range(len(test_long)):
-            # Use all actual data up to current point
-            if i == 0:
-                current_train = train_long.copy()
-            else:
-                current_train = pd.concat([
-                    train_long,
-                    test_long.iloc[:i]
-                ], ignore_index=True)
-
-            # Create model with h=1
-            model = self._create_model(h=1, recurrent=False)
-            nf = NeuralForecast(models=[model], freq=self.freq)
-
-            # Fit and predict
-            nf.fit(df=current_train)
-            forecast = nf.predict(df=current_train)
-
-            # Extract prediction
-            pred_col = forecast.columns[-1]  # Last column is the model prediction
-            predictions.append(forecast[pred_col].values[0])
-
-        # Create forecast dataframe
+        # Columns other than these hold the model's forecasts
+        pred_col = [c for c in cv.columns if c not in ('unique_id', 'ds', 'cutoff', 'y')][0]
         forecast_df = pd.DataFrame({
-            'unique_id': [unique_id] * len(predictions),
-            'ds': dates,
-            'y_true': actuals,
-            'y_pred': predictions
+            'unique_id': unique_id,
+            'ds': cv['ds'].values,
+            'y_true': cv['y'].values,
+            'y_pred': cv[pred_col].values,
         })
-
-        # Calculate metrics
-        errors = actuals - np.array(predictions)
-        metrics = {
-            'mae': float(np.mean(np.abs(errors))),
-            'rmse': float(np.sqrt(np.mean(errors ** 2))),
-            'mape': float(np.mean(np.abs(errors / actuals)) * 100) if np.all(actuals != 0) else np.nan
-        }
+        metrics = evaluate_forecasts(forecast_df['y_true'].values, forecast_df['y_pred'].values)
 
         return {
             'forecasts': forecast_df,
@@ -329,21 +299,20 @@ class NeuralForecastForecaster:
         date_col: str = 'ds',
         unique_id: str = 'series_1',
         test_df: Optional[pd.DataFrame] = None,
-        use_recurrent: bool = False
+        use_recurrent: Optional[bool] = None
     ) -> Dict[str, Union[pd.DataFrame, Dict[str, float]]]:
         """
-        Multi-step recursive forecasting.
+        Multi-step recursive forecasting: a one-step model fed its own forecasts, `horizon` times.
 
-        For RNN/LSTM/GRU models with recurrent=True:
-        1. Predict step 1
-        2. Use prediction as input
-        3. Predict step 2
-        4. Repeat until horizon h is reached
+        - RNN, LSTM, GRU: NeuralForecast does the recursion itself with recurrent=True
+          (the model trains on one step ahead, h_train=1, and feeds each forecast back in).
+          Docs: https://nixtlaverse.nixtla.io/neuralforecast/models.lstm.html
+        - MLP, NBEATS, NHITS, TCN have no recurrent switch, so the recursion is a loop here:
+          a model with h=1 predicts one period, that forecast is appended to the history,
+          and it predicts again.
 
-        For other models (NBEATS, NHITS, MLP, TCN):
-        - These models don't support recurrent forecasting
-        - They will use multi-output direct forecasting instead
-        - Set use_recurrent=False for these models
+        This method is always recursive. For one network that outputs all `horizon` values
+        at once (multi-output), use multi_output_forecast().
 
         Parameters
         ----------
@@ -351,47 +320,44 @@ class NeuralForecastForecaster:
             Training data
         horizon : int
             Forecast horizon
-        target_col : str
-            Name of target column
-        date_col : str
-            Name of date column
+        target_col, date_col : str
+            Names of the target and date columns
         unique_id : str
             Series identifier
         test_df : pd.DataFrame, optional
             Test data for metric calculation
-        use_recurrent : bool
-            Whether to use recursive forecasting (only for RNN/LSTM/GRU)
+        use_recurrent : bool, optional
+            Kept for compatibility and ignored: RNN/LSTM/GRU always use recurrent=True here,
+            the other models always use the loop.
 
         Returns
         -------
         dict
-            Dictionary with keys:
-            - 'forecasts': DataFrame with predictions
-            - 'metrics': Dictionary with MAE, MAPE, RMSE (if test_df provided)
+            'forecasts': DataFrame with y_pred (and y_true if test_df given); 'metrics' if test_df given
         """
-        # Validate recurrent parameter
-        if use_recurrent and self.model_type not in ['rnn', 'lstm', 'gru']:
-            warnings.warn(
-                f"recurrent=True is only supported for RNN/LSTM/GRU models. "
-                f"Model type '{self.model_type}' will use multi-output direct forecasting instead."
-            )
-            use_recurrent = False
-
-        # Prepare data
         train_long = self._prepare_data(train_df, target_col, date_col, unique_id)
 
-        # Create model with specified horizon
-        model = self._create_model(h=horizon, recurrent=use_recurrent)
-        nf = NeuralForecast(models=[model], freq=self.freq)
-
-        # Fit model
-        nf.fit(df=train_long)
-
-        # Predict
-        forecast = nf.predict(df=train_long)
+        if self.model_type in ('rnn', 'lstm', 'gru'):
+            # Built-in recursion: recurrent=True
+            nf = NeuralForecast(models=[self._create_model(h=horizon, recurrent=True)], freq=self.freq)
+            nf.fit(df=train_long)
+            forecast = nf.predict(df=train_long)
+        else:
+            # No recurrent switch: a one-step model in a loop, each forecast fed back in
+            nf = NeuralForecast(models=[self._create_model(h=1, recurrent=False)], freq=self.freq)
+            nf.fit(df=train_long)
+            history = train_long.copy()
+            steps = []
+            for _ in range(horizon):
+                nxt = nf.predict(df=history)
+                col = [c for c in nxt.columns if c not in ('unique_id', 'ds')][0]
+                steps.append(nxt)
+                history = pd.concat([history, nxt[['unique_id', 'ds', col]].rename(columns={col: 'y'})],
+                                    ignore_index=True)
+            forecast = pd.concat(steps, ignore_index=True)
 
         # Extract predictions
-        pred_col = forecast.columns[-1]
+        pred_col = [c for c in forecast.columns if c not in ('unique_id', 'ds')][0]
         forecast_df = forecast.copy()
         forecast_df = forecast_df.rename(columns={pred_col: 'y_pred'})
 

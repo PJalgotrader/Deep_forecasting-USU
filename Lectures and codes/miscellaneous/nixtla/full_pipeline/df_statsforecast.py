@@ -3,11 +3,11 @@ df_statsforecast.py
 Production-ready StatsForecast forecasting module.
 
 This module provides three forecasting strategies for statistical models:
-1. One-step ahead forecasting (optimistic backtesting)
+1. One-step ahead forecasting (cross_validation with h=1: each forecast from real data)
 2. Multi-step recursive forecasting (real deployment simulation)
 3. Multi-output forecasting (NOT supported for ARIMA/ETS - raises NotImplementedError)
 
-Author: Generated for Deep Forecasting Course
+Author: Dr. Pedram Jahangiry, Deep Forecasting course
 Models: ARIMA, AutoARIMA, AutoETS, Naive, SeasonalNaive, RandomWalkWithDrift
 """
 
@@ -26,6 +26,7 @@ from statsforecast.models import (
 from utilsforecast.evaluation import evaluate
 from utilsforecast.losses import mae, mape, rmse
 from functools import partial
+import warnings
 
 
 class StatsforecastForecaster:
@@ -33,7 +34,7 @@ class StatsforecastForecaster:
     Production-ready forecaster using StatsForecast models.
 
     Supports ARIMA, AutoETS, and baseline models with three forecasting modes:
-    - one_step: One-step ahead forecasting (h=1 iterative)
+    - one_step: One-step ahead forecasting (cross_validation, h=1, step_size=1)
     - multi_step: Multi-step recursive forecasting (default StatsForecast behavior)
     - multi_output: NOT SUPPORTED for statistical models (raises NotImplementedError)
 
@@ -180,80 +181,66 @@ class StatsforecastForecaster:
         test_df: pd.DataFrame,
         target_col: str = 'y',
         date_col: str = 'ds',
-        unique_id: str = 'series_1'
+        unique_id: str = 'series_1',
+        refit: Union[bool, int] = False
     ) -> Dict[str, Union[pd.DataFrame, Dict[str, float]]]:
         """
-        One-step ahead forecasting (h=1 iterative).
+        One-step ahead forecasting: every test period is forecast from the ACTUAL values before it.
 
-        For each timestamp in test set:
-        1. Train on actuals up to t-1
-        2. Predict ŷ(t)
-        3. Prediction does NOT feed into next step
-        4. Proceed iteratively
+        Runs StatsForecast's cross_validation with h=1 and one window per test period (step_size=1), so
+        each forecast is exactly one step ahead of real data and no forecast is ever fed back in.
+        Same idea as the Nixtla walkthrough on the channel (Deep Forecasting 2027).
 
-        This is "optimistic backtesting" - most accurate but not real deployment.
+        refit=False (default): the model is trained once, on the training data, and then reused
+            for every window. StatsForecast moves it forward through the test period with the real values (its forward method), without re-estimating the parameters.
+        refit=True: the model is re-trained before every forecast (expanding window). Also one step
+            ahead, but 12 test months means 12 model fits.
+        refit=n (int): re-trained every n windows.
+
+        Docs: https://nixtlaverse.nixtla.io/statsforecast/src/core/core.html#statsforecast-cross_validation
 
         Parameters
         ----------
         train_df : pd.DataFrame
             Training data
         test_df : pd.DataFrame
-            Test data
-        target_col : str
-            Name of target column
-        date_col : str
-            Name of date column
+            Test data (its actual values are used as inputs for the later forecasts)
+        target_col, date_col : str
+            Names of the target and date columns
         unique_id : str
             Series identifier
+        refit : bool or int
+            See above.
 
         Returns
         -------
         dict
-            Dictionary with keys:
-            - 'forecasts': DataFrame with predictions
-            - 'metrics': Dictionary with MAE, MAPE, RMSE
+            'forecasts': DataFrame [unique_id, ds, y_true, y_pred]; 'metrics': MAE, RMSE, MAPE
         """
-        # Prepare data
         train_long = self._prepare_data(train_df, target_col, date_col, unique_id)
         test_long = self._prepare_data(test_df, target_col, date_col, unique_id)
+        full = pd.concat([train_long, test_long], ignore_index=True)
 
-        predictions = []
-        actuals = test_long['y'].values
-        dates = test_long['ds'].values
+        sf = StatsForecast(models=[self._create_model(alias='Model')], freq=self.freq)
+        try:
+            cv = sf.cross_validation(df=full, h=1, n_windows=len(test_long), step_size=1, refit=refit)
+        except ValueError as e:
+            # refit=False needs the model's forward method; a few models (RandomWalkWithDrift) have none
+            if refit is True or 'forward' not in str(e):
+                raise
+            warnings.warn(f"{self.model_type} has no forward method, so it is re-fit before every "
+                          f"forecast (refit=True). Still one step ahead.")
+            cv = sf.cross_validation(df=full, h=1, n_windows=len(test_long), step_size=1, refit=True)
 
-        # Iterative one-step forecasting
-        for i in range(len(test_long)):
-            # Use all actual data up to current point
-            if i == 0:
-                current_train = train_long.copy()
-            else:
-                current_train = pd.concat([
-                    train_long,
-                    test_long.iloc[:i]
-                ], ignore_index=True)
-
-            # Create model and forecast h=1
-            model = self._create_model(alias='Model')
-            sf = StatsForecast(models=[model], freq=self.freq)
-
-            forecast = sf.forecast(df=current_train, h=1)
-            predictions.append(forecast['Model'].values[0])
-
-        # Create forecast dataframe
+        # Columns other than these hold the model's forecasts
+        pred_col = [c for c in cv.columns if c not in ('unique_id', 'ds', 'cutoff', 'y')][0]
         forecast_df = pd.DataFrame({
-            'unique_id': [unique_id] * len(predictions),
-            'ds': dates,
-            'y_true': actuals,
-            'y_pred': predictions
+            'unique_id': unique_id,
+            'ds': cv['ds'].values,
+            'y_true': cv['y'].values,
+            'y_pred': cv[pred_col].values,
         })
-
-        # Calculate metrics
-        errors = actuals - np.array(predictions)
-        metrics = {
-            'mae': float(np.mean(np.abs(errors))),
-            'rmse': float(np.sqrt(np.mean(errors ** 2))),
-            'mape': float(np.mean(np.abs(errors / actuals)) * 100) if np.all(actuals != 0) else np.nan
-        }
+        metrics = evaluate_forecasts(forecast_df['y_true'].values, forecast_df['y_pred'].values)
 
         return {
             'forecasts': forecast_df,

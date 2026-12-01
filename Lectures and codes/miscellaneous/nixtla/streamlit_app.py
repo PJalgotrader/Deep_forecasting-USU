@@ -513,7 +513,7 @@ def main():
                 "Multi-step recursive",
                 "Multi-output direct"
             ],
-            help="One-step=iterative (slowest, most accurate), Recursive=default, Direct=all at once"
+            help="One-step: each test period forecast from the real data before it (cross_validation, h=1). Recursive: one-step model fed its own forecasts. Direct: the whole horizon at once (multi-output)."
         )
 
         # Show warning for StatsForecast + Multi-output
@@ -764,9 +764,11 @@ def main():
 
         ### Forecasting Strategies
 
-        - **One-step forecast**: Refits model for each prediction (slowest, most accurate)
-        - **Multi-step recursive**: Uses previous predictions to forecast ahead (balanced)
-        - **Multi-output direct**: Generates all predictions at once (fastest)
+        - **One-step forecast**: each test period is forecast from the real values before it
+          (`cross_validation` with h=1; the model is trained once). The easiest test, not a real deployment.
+        - **Multi-step recursive**: a one-step model fed its own forecasts until the horizon is covered.
+        - **Multi-output direct**: the whole horizon at once, from real data only. MLForecast trains one
+          model per step (`max_horizon`); NeuralForecast trains one network with one output per step.
 
         ### Module Capabilities
 
