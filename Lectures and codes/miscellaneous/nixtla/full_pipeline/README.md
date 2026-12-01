@@ -25,6 +25,18 @@ modules with Nixtla: ETS (Module 3) and ARIMA (Module 4) with StatsForecast, mac
 (Module 5, plus an advanced notebook with all three horizons), the MLP (Module 6) and RNN/LSTM (Module 7) with
 NeuralForecast.
 
+## The cheat sheet: same word, different model
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/nixtla-cheat-sheet-navy.jpg">
+  <img src="img/nixtla-cheat-sheet-light.jpg" width="720" alt="Cheat sheet: one step ahead, multi-step and multi-output in StatsForecast, MLForecast and NeuralForecast, each drawn as the model it builds, with the word each package's docs use for it">
+</picture>
+
+MLForecast and NeuralForecast both call multi-output "direct", but one trains a separate model per step and the
+other trains one network with several outputs. And `h` lands in a different row depending on the package. The
+cheat sheet uses a 6-month horizon (h = 6) so it does not get mixed up with the 12-month input window (Tx = 12).
+Section 1 below explains every cell.
+
 ---
 
 ## 1. The three horizons (Tx in, Ty out)
