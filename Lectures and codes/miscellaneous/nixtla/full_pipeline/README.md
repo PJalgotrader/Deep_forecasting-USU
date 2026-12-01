@@ -169,7 +169,7 @@ So it depends on the scale of what you feed in: try both.
 
 ## 4. Setup
 
-**Step by step for Mac and Windows: [`../INSTALL.md`](../INSTALL.md).** One conda environment (`nixtla`, Python 3.12)
+**Step by step for Mac and Windows: [`../README.md`](../README.md).** One conda environment (`nixtla`, Python 3.12)
 runs these modules, the Streamlit app and the notebooks in `individual models`. It also covers an NVIDIA GPU on
 Windows and the two Mac issues the modules already handle (the LSTM on the CPU, one PyTorch thread).
 

@@ -1,7 +1,7 @@
 # Nixtla material (final project): the four Nixtla packages, the Streamlit app and the full_pipeline modules.
 # Tested on 2026-11-30 with Python 3.12: statsforecast 2.1.1, mlforecast 1.1.0, neuralforecast 3.4.0,
 # utilsforecast 0.2.17, scikit-learn 1.9.1, torch 2.15.
-# Step by step for Mac and Windows: INSTALL.md. For an NVIDIA GPU, install PyTorch for it FIRST (INSTALL.md), then this file.
+# Step by step for Mac and Windows: README.md in this folder. For an NVIDIA GPU, install PyTorch for it FIRST (README.md), then this file.
 
 # Nixtla forecasting libraries
 statsforecast>=2.1

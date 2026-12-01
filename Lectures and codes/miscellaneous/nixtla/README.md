@@ -1,11 +1,28 @@
-# Installing the Nixtla material on Mac and Windows
+# Nixtla (final project)
+
+Nixtla's forecasting libraries (StatsForecast, MLForecast, NeuralForecast and utilsforecast), at the three horizons we
+use all semester: one step ahead, multi-step and multi-output.
+
+| What | Where |
+|---|---|
+| The guide: the three horizons, the Nixtla docs behind each, the cheat sheet | [`full_pipeline/README.md`](full_pipeline/README.md) |
+| One module per library, the code behind the app | [`full_pipeline/`](full_pipeline) |
+| The course modules redone with Nixtla (ETS, ARIMA, ML, MLP, RNN/LSTM) | [`individual models/`](individual%20models) |
+| An app to try every model at every horizon | `streamlit_app.py` (with `sample_data.py`) |
+| The packages | [`requirements.txt`](requirements.txt) |
+
+The rest of this page sets it up on your computer.
+
+---
+
+# Setup on Mac and Windows
 
 One conda environment, `nixtla`, runs everything in this folder: the three `full_pipeline` modules, the Streamlit
 app and the notebooks in `individual models`. It takes about five minutes and 2 GB.
 
 Tested on 2026-12-01 with Python 3.12: statsforecast 2.1.1, mlforecast 1.1.0, neuralforecast 3.4.0,
 utilsforecast 0.2.17, scikit-learn 1.9.1, PyTorch 2.15 (Mac: Apple Silicon, macOS; Windows: CPU). Pages and
-versions change: if something here no longer works, ask your coding agent to set it up (give it this file and your
+versions change: if something here no longer works, ask your coding agent to set it up (give it this page and your
 operating system).
 
 You need [Anaconda or Miniconda](https://www.anaconda.com/download) and a copy of this repository (clone it outside
