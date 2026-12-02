@@ -68,7 +68,7 @@ Both libraries call multi-output "direct", but they build it differently:
 | Library | "Direct" means | How many models |
 |---|---|---|
 | MLForecast (`max_horizon=12`) | one model per step: model 1 predicts next month, model 12 predicts a year out | 12 |
-| NeuralForecast (`h=12`, `recurrent=False`) | one network whose last layer has 12 outputs, trained on all 12 together | 1 |
+| NeuralForecast (`h=12`, `recurrent=False`) | one network with 12 outputs, trained on all 12 together (the MLP has 12 units in its last layer; the LSTM has 1 unit there, used at each of the last 12 time steps) | 1 |
 
 Both are multi-output (Ty = 12): neither feeds a forecast back in.
 
