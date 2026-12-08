@@ -16,10 +16,10 @@ scorer and plots the other three share.
 
 **Watch first:**
 
-- Nixtla in Python: StatsForecast, MLForecast, NeuralForecast at Three Horizons (coming soon):
+- [Nixtla in Python: StatsForecast, MLForecast, NeuralForecast at Three Horizons](https://youtu.be/TisaPDvNDG0):
   the walkthrough, every family at every horizon on the airline series.
-- Install Nixtla with uv: StatsForecast, MLForecast, NeuralForecast (2027 Setup) (coming soon): the installation.
-- StatsForecast vs MLForecast vs NeuralForecast: Horizons Explained Visually (coming soon):
+- [Install Nixtla with uv: StatsForecast, MLForecast, NeuralForecast (2027 Setup)](https://youtu.be/OGGG62atn_4): the installation.
+- [StatsForecast vs MLForecast vs NeuralForecast: Horizons Explained Visually](https://youtu.be/mArRpPLPaz8):
   the cheat sheet below, explained.
 - The walkthrough's notebook: [`01_nixtla_three_horizons.ipynb`](https://github.com/PJalgotrader/advanced-timeseries-forecasting/blob/main/nixtla/01_nixtla_three_horizons.ipynb)
   (opens in Colab from its badge).
