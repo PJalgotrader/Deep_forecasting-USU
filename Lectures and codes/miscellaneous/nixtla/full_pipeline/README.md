@@ -82,7 +82,7 @@ With one series:
 |---|---|---|---|
 | **One step** | 1 model, fit once | 1 model, fit once | 1 network (`h=1`), fit once |
 | **Multi-step** | 1 model, fit once | 1 model, fit once, its lags rolled forward | 1 network, fit once (`recurrent=True`, or an `h=1` MLP in a loop) |
-| **Multi-output** | not available | **h models**, one per step ahead | **1 network, h outputs** |
+| **Multi-output** | not available | **h models**, one per step ahead (or 1 tree-based model, outside MLForecast: see below) | **1 network, h outputs** |
 
 - **One step trains once because of `refit=False`.** The model slides through the test set on the real values;
   `refit=True` would retrain it at every window.
@@ -94,6 +94,13 @@ With one series:
 - **The MLP has no `recurrent` switch, so multi-step is a loop:** an `h=1` MLP is fit once, predicts one month, that
   forecast is appended to the history, and it predicts again (`multi_step_forecast` in `df_neuralforecast.py`).
   `MLP(h=6)` is a different thing: multi-output, one network with 6 outputs.
+- **One tree-based model for all h steps is possible, just not in MLForecast:** a decision tree (and so a random
+  forest or boosted trees) can take a target with h columns, choose each split by the error summed over all h, and
+  store h values in each leaf, so the h steps share one set of trees. MLForecast always passes each model a single
+  target column, so `max_horizon` trains h models. Build the lag features yourself and fit the h-column y directly:
+  scikit-learn's `DecisionTreeRegressor`, `RandomForestRegressor` and `ExtraTreesRegressor` accept it as is, XGBoost
+  with `multi_strategy="multi_output_tree"`, CatBoost with `loss_function="MultiRMSE"`; LightGBM does not. (No
+  MLForecast issue or roadmap item asks for it, checked 2026-12-09, mlforecast 1.1.0.)
 - **MLForecast's h models are per algorithm:** `max_horizon=6` with LinearRegression and XGBoost trains 12 models.
 - **Many series** (several `unique_id`s): StatsForecast fits one model per series; MLForecast and NeuralForecast
   train one global model across all of them (h of them for MLForecast multi-output).
