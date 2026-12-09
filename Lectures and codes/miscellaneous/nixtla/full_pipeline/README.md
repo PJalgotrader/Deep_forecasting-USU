@@ -55,25 +55,6 @@ One step ahead is the easiest test (the model always sees the real past) and is 
 a whole year: in real life, next month's actual value is not there yet. Multi-step and multi-output are the two
 honest ways to forecast a horizon you cannot see.
 
-### What each library supports
-
-| | One step | Multi-step (recursive) | Multi-output |
-|---|---|---|---|
-| StatsForecast | ✅ `cross_validation` | ✅ the default: `forecast(h)`, or `fit()` then `predict(h)` (same numbers) | ❌ no option (ARIMA and ETS step one model forward) |
-| MLForecast | ✅ `cross_validation` | ✅ the default: `fit()` then `predict(h)` | ✅ `fit(max_horizon=h)`: **h separate models** |
-| NeuralForecast | ✅ `cross_validation` | ✅ `recurrent=True` (RNN, GRU, LSTM); a loop for the others | ✅ `h=h`: **one network, h outputs** |
-
-### Careful: "direct" means two different things
-
-Both libraries call multi-output "direct", but they build it differently:
-
-| Library | "Direct" means | How many models |
-|---|---|---|
-| MLForecast (`max_horizon=12`) | one model per step: model 1 predicts next month, model 12 predicts a year out | 12 |
-| NeuralForecast (`h=12`, `recurrent=False`) | one network with 12 outputs, trained on all 12 together (the MLP has 12 units in its last layer; the LSTM has 1 unit there, used at each of the last 12 time steps) | 1 |
-
-Both are multi-output (Ty = 12): neither feeds a forecast back in.
-
 ### How many models get trained
 
 With one series:
@@ -94,13 +75,12 @@ With one series:
 - **The MLP has no `recurrent` switch, so multi-step is a loop:** an `h=1` MLP is fit once, predicts one month, that
   forecast is appended to the history, and it predicts again (`multi_step_forecast` in `df_neuralforecast.py`).
   `MLP(h=6)` is a different thing: multi-output, one network with 6 outputs.
-- **One tree-based model for all h steps is possible, just not in MLForecast:** a decision tree (and so a random
-  forest or boosted trees) can take a target with h columns, choose each split by the error summed over all h, and
-  store h values in each leaf, so the h steps share one set of trees. MLForecast always passes each model a single
-  target column, so `max_horizon` trains h models. Build the lag features yourself and fit the h-column y directly:
-  scikit-learn's `DecisionTreeRegressor`, `RandomForestRegressor` and `ExtraTreesRegressor` accept it as is, XGBoost
-  with `multi_strategy="multi_output_tree"`, CatBoost with `loss_function="MultiRMSE"`; LightGBM does not. (No
-  MLForecast issue or roadmap item asks for it, checked 2026-12-09, mlforecast 1.1.0.)
+- **One tree-based model for all h steps is possible, just not in MLForecast:** a decision tree can take an
+  h-column target, pick each split by the error summed over all h, and store h values in each leaf. MLForecast passes
+  each model one target column, so `max_horizon` trains h models. To do it yourself, fit an h-column y with
+  scikit-learn's trees and forests, XGBoost (`multi_strategy="multi_output_tree"`) or CatBoost (`MultiRMSE`).
+- **NeuralForecast's one network:** the MLP has h units in its last layer; the LSTM has 1, used at each of the last h
+  time steps.
 - **MLForecast's h models are per algorithm:** `max_horizon=6` with LinearRegression and XGBoost trains 12 models.
 - **Many series** (several `unique_id`s): StatsForecast fits one model per series; MLForecast and NeuralForecast
   train one global model across all of them (h of them for MLForecast multi-output).

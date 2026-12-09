@@ -22,10 +22,8 @@ The rest of this page sets it up on your computer.
 One conda environment, `nixtla`, runs everything in this folder: the three `full_pipeline` modules, the Streamlit
 app and the notebooks in `individual models`. It takes about five minutes and 2 GB.
 
-Tested on 2026-12-01 with Python 3.12: statsforecast 2.1.1, mlforecast 1.1.0, neuralforecast 3.4.0,
-utilsforecast 0.2.17, scikit-learn 1.9.1, PyTorch 2.15 (Mac: Apple Silicon, macOS; Windows: CPU). Pages and
-versions change: if something here no longer works, ask your coding agent to set it up (give it this page and your
-operating system).
+If something here no longer works, ask your coding agent to set it up (give it this page and your operating
+system).
 
 You need [Anaconda or Miniconda](https://www.anaconda.com/download) and a copy of this repository (clone it outside
 OneDrive, iCloud or Google Drive folders).
