@@ -40,6 +40,69 @@ except Exception:
     CATBOOST_AVAILABLE = False
 
 
+def default_season_length(freq: str) -> int:
+    """
+    The usual season length for a pandas frequency string.
+
+    Hourly 24, daily 7 (business days 5), weekly 52, monthly 12, quarterly 4, yearly 1.
+    Anything else (minutes, '2D', ...) gets 1: set season_length yourself.
+    """
+    try:
+        offset = pd.tseries.frequencies.to_offset(freq)
+    except ValueError:
+        return 1
+    if offset.n != 1:
+        return 1
+    table = [
+        (pd.offsets.Hour, 24),
+        (pd.offsets.BusinessDay, 5),
+        (pd.offsets.Day, 7),
+        (pd.offsets.Week, 52),
+        ((pd.offsets.MonthBegin, pd.offsets.MonthEnd), 12),
+        ((pd.offsets.QuarterBegin, pd.offsets.QuarterEnd), 4),
+        ((pd.offsets.YearBegin, pd.offsets.YearEnd), 1),
+    ]
+    for kinds, season in table:
+        if isinstance(offset, kinds):
+            return season
+    return 1
+
+
+def default_lags(season_length: int) -> List[int]:
+    """
+    Default lags tied to the season: the last three periods plus one full season back.
+
+    season_length=12 (monthly) gives [1, 2, 3, 12]; 7 (daily) gives [1, 2, 3, 7];
+    season_length of 3 or less gives [1, 2, 3].
+    """
+    lags = [1, 2, 3]
+    if season_length > 3:
+        lags.append(int(season_length))
+    return lags
+
+
+def default_date_features(freq: str) -> List[str]:
+    """
+    Default calendar features for a frequency.
+
+    Hourly: hour and day of week. Daily: day of week and month. Weekly: month.
+    Monthly and slower: none (the season lag already carries the month).
+    MLForecast adds them as integer columns (month = 1..12). Trees handle that well; for
+    LinearRegression one-hot encode them yourself or leave them out (date_features=[]).
+    """
+    try:
+        offset = pd.tseries.frequencies.to_offset(freq)
+    except ValueError:
+        return []
+    if isinstance(offset, pd.offsets.Hour):
+        return ['hour', 'dayofweek']
+    if isinstance(offset, (pd.offsets.Day, pd.offsets.BusinessDay)):
+        return ['dayofweek', 'month']
+    if isinstance(offset, pd.offsets.Week):
+        return ['month']
+    return []
+
+
 class MLForecastForecaster:
     """
     Production-ready forecaster using MLForecast with tree-based models.
@@ -57,13 +120,19 @@ class MLForecastForecaster:
     freq : str
         Frequency of the time series (e.g., 'MS', 'D', 'H')
     lags : list of int, optional
-        List of lags to use as features (e.g., [1, 12])
+        List of lags to use as features (e.g., [1, 12]). Default: default_lags(season_length),
+        that is [1, 2, 3, season_length] (for example [1, 2, 3, 12] for monthly data).
     lag_transforms : dict, optional
         Dictionary of lag transformations (e.g., {'lag': [1], 'rolling_mean': 3})
     date_features : list, optional
-        List of date features to extract (e.g., ['month', 'dayofweek'])
+        List of date features to extract (e.g., ['month', 'dayofweek']).
+        Default: default_date_features(freq) (day of week and month for daily data, month for
+        weekly, none for monthly). Pass [] for none.
     target_transforms : list, optional
         List of target transformations (e.g., [Differences([1])])
+    season_length : int, optional
+        Season length used for the default lags. Default: default_season_length(freq)
+        (12 for monthly, 7 for daily, 52 for weekly, ...). Explicit lags always win.
     **model_params : dict
         Additional model-specific parameters
     """
@@ -76,13 +145,16 @@ class MLForecastForecaster:
         lag_transforms: Optional[Dict] = None,
         date_features: Optional[List[str]] = None,
         target_transforms: Optional[List] = None,
+        season_length: Optional[int] = None,
         **model_params
     ):
         self.model_type = model_type.lower()
         self.freq = freq
-        self.lags = lags if lags is not None else [1, 12]
+        self.season_length = season_length if season_length is not None else default_season_length(freq)
+        # Explicit arguments win; the defaults follow the frequency and the season
+        self.lags = lags if lags is not None else default_lags(self.season_length)
         self.lag_transforms = lag_transforms
-        self.date_features = date_features if date_features is not None else []
+        self.date_features = date_features if date_features is not None else default_date_features(freq)
         self.target_transforms = target_transforms if target_transforms is not None else []
         self.model_params = model_params
         self.mlf = None
@@ -357,12 +429,7 @@ class MLForecastForecaster:
             # Only calculate where we have actuals
             mask = ~pd.isna(actuals)
             if mask.sum() > 0:
-                errors = actuals[mask] - predictions[mask]
-                metrics = {
-                    'mae': float(np.mean(np.abs(errors))),
-                    'rmse': float(np.sqrt(np.mean(errors ** 2))),
-                    'mape': float(np.mean(np.abs(errors / actuals[mask])) * 100) if np.all(actuals[mask] != 0) else np.nan
-                }
+                metrics = evaluate_forecasts(actuals[mask], predictions[mask])
 
         return {
             'forecasts': forecast_df,
@@ -459,12 +526,7 @@ class MLForecastForecaster:
             # Only calculate where we have actuals
             mask = ~pd.isna(actuals)
             if mask.sum() > 0:
-                errors = actuals[mask] - predictions[mask]
-                metrics = {
-                    'mae': float(np.mean(np.abs(errors))),
-                    'rmse': float(np.sqrt(np.mean(errors ** 2))),
-                    'mape': float(np.mean(np.abs(errors / actuals[mask])) * 100) if np.all(actuals[mask] != 0) else np.nan
-                }
+                metrics = evaluate_forecasts(actuals[mask], predictions[mask])
 
         return {
             'forecasts': forecast_df,
@@ -522,13 +584,22 @@ def evaluate_forecasts(
     -------
     dict
         Dictionary with MAE, MAPE, RMSE
+
+    Notes
+    -----
+    MAPE (in percent) is averaged over the nonzero actuals only: a zero actual has no percentage
+    error. It is NaN only if every actual is zero. MAPE also blows up when actuals are close to
+    zero, so report MASE next to it (backtest.py and the Streamlit app compute MASE).
     """
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
     errors = y_true - y_pred
+    nonzero = y_true != 0
 
     metrics = {
         'mae': float(np.mean(np.abs(errors))),
         'rmse': float(np.sqrt(np.mean(errors ** 2))),
-        'mape': float(np.mean(np.abs(errors / y_true)) * 100) if np.all(y_true != 0) else np.nan
+        'mape': float(np.mean(np.abs(errors[nonzero] / y_true[nonzero])) * 100) if nonzero.any() else np.nan
     }
 
     return metrics

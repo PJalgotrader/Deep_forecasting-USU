@@ -321,12 +321,7 @@ class StatsforecastForecaster:
             # Only calculate where we have actuals
             mask = ~pd.isna(actuals)
             if mask.sum() > 0:
-                errors = actuals[mask] - predictions[mask]
-                metrics = {
-                    'mae': float(np.mean(np.abs(errors))),
-                    'rmse': float(np.sqrt(np.mean(errors ** 2))),
-                    'mape': float(np.mean(np.abs(errors / actuals[mask])) * 100) if np.all(actuals[mask] != 0) else np.nan
-                }
+                metrics = evaluate_forecasts(actuals[mask], predictions[mask])
 
         return {
             'forecasts': forecast_df,
@@ -413,13 +408,22 @@ def evaluate_forecasts(
     -------
     dict
         Dictionary with MAE, MAPE, RMSE
+
+    Notes
+    -----
+    MAPE (in percent) is averaged over the nonzero actuals only: a zero actual has no percentage
+    error. It is NaN only if every actual is zero. MAPE also blows up when actuals are close to
+    zero, so report MASE next to it (backtest.py and the Streamlit app compute MASE).
     """
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
     errors = y_true - y_pred
+    nonzero = y_true != 0
 
     metrics = {
         'mae': float(np.mean(np.abs(errors))),
         'rmse': float(np.sqrt(np.mean(errors ** 2))),
-        'mape': float(np.mean(np.abs(errors / y_true)) * 100) if np.all(y_true != 0) else np.nan
+        'mape': float(np.mean(np.abs(errors[nonzero] / y_true[nonzero])) * 100) if nonzero.any() else np.nan
     }
 
     return metrics

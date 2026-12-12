@@ -9,11 +9,13 @@ use all semester: one step ahead, multi-step and multi-output.
 |---|---|
 | The guide: the three horizons, the Nixtla docs behind each, the cheat sheet | [`full_pipeline/README.md`](full_pipeline/README.md) |
 | One module per library, the code behind the app | [`full_pipeline/`](full_pipeline) |
+| Rolling back-tests of all three libraries on the same windows, with a leaderboard | [`full_pipeline/backtest.py`](full_pipeline/backtest.py) |
 | The course modules redone with Nixtla (ETS, ARIMA, ML, MLP, RNN/LSTM) | [`individual models/`](individual%20models) |
 | An app to try every model at every horizon | `streamlit_app.py` (with `sample_data.py`) |
 | The packages | [`requirements.txt`](requirements.txt) |
 
-The rest of this page sets it up on your computer.
+Read [Common pitfalls](#common-pitfalls-from-past-projects) before you start the final project. The rest of this
+page sets it up on your computer.
 
 ---
 
@@ -147,10 +149,13 @@ cd full_pipeline
 python df_statsforecast.py
 python df_mlforecast.py
 python df_neuralforecast.py
+python backtest.py
 cd ..
 ```
 
-Each prints three examples (one step ahead, multi-step, multi-output) in a few seconds. Then the app:
+The first three each print three examples (one step ahead, multi-step, multi-output) in a few seconds. `backtest.py`
+prints a leaderboard: two statistical models, one ML model and one MLP on AirPassengers, three windows of 12 months,
+next to Naive and Seasonal Naive (`python backtest.py --refit` retrains every model at every window). Then the app:
 
 ```bash
 streamlit run streamlit_app.py
@@ -158,6 +163,41 @@ streamlit run streamlit_app.py
 
 It opens in your browser at http://localhost:8501. Pick **Sample Dataset**, a module, a model and a strategy, then
 **Run Forecast**. Stop it with `Ctrl+C` in the terminal.
+
+What the app does for you, so you can build on it:
+
+- **Frequency:** detected from the dates and preselected, with a matching season length. Check it in the sidebar.
+- **Cleaning:** dates and values that cannot be read are reported; duplicate dates are averaged; gaps are filled
+  with the last observed value (forward fill uses only past values, so nothing leaks from the test set). The
+  **Data checks** box says what was changed.
+- **Test set = the last h periods** for every strategy, so one-step, recursive and direct are scored on the same dates.
+- **Metrics:** MAE, RMSE, MAPE (over the nonzero actuals) and MASE, next to a **Seasonal Naive benchmark** on the
+  same split.
+- **Seeds:** NeuralForecast models take a random seed (default 42). Rerun with two or three seeds before you trust
+  a small difference.
+
+The app runs one model on one split. The final project asks for more (several models, rolling back-tests, a
+leaderboard): start from `full_pipeline/backtest.py`, explained in
+[`full_pipeline/README.md`](full_pipeline/README.md#4-back-testing-several-models-backtestpy).
+
+## Common pitfalls (from past projects)
+
+- **Compare apples to apples.** Every model gets the same windows, the same strategy (recursive or direct) and the
+  same refit rule. If they differ, label it in the leaderboard. `backtest.py` uses the same cutoffs for all three
+  libraries and records how each model was trained.
+- **Always beat a benchmark.** Report Naive and Seasonal Naive and compare against the harder of the two. A model
+  that loses to Seasonal Naive is not ready, however fancy it is.
+- **Small gaps are noise.** One split, a few windows or one seed is one draw. Show the std across windows (and across
+  seeds for networks) next to the mean. A gap smaller than the spread is not a win.
+- **Leakage hides in preprocessing.** Filling, scaling, logs or differencing done on the whole series before the split
+  let the test period shape the training data. Do them after the split, with only the data before each cutoff.
+  Forward fill is safe (it only looks back); interpolation is not. In Nixtla, put transforms inside the model:
+  `target_transforms` in MLForecast, `scaler_type` in NeuralForecast.
+- **Get the frequency right.** Detect it from the dates (`pd.infer_freq`) and tie the season length and the lags to
+  it: 12 for monthly, 7 for daily, 52 for weekly, 24 for hourly. Weekly data on Mondays is `W-MON`, not `W`. Daily
+  data needs calendar features (`dayofweek`, `month`).
+- **MAPE breaks near zero.** One actual close to 0 can dominate the average, and an actual of 0 has no percentage
+  error at all. Report MASE too: it is safe with zeros and comparable across series.
 
 ## When something goes wrong
 

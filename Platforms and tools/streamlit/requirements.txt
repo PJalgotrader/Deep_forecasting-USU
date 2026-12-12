@@ -1,0 +1,8 @@
+# Track 1 template. Tested on 2026-12-12 with Python 3.12: streamlit 1.67.0, statsmodels 0.15.0,
+# scikit-learn 1.9.1, pandas 2.3, plotly 7.2. The class conda environment (nixtla) already has all of these.
+streamlit>=1.50,<2
+pandas>=2.2,<3
+numpy>=1.26,<3
+statsmodels>=0.14.4,<0.16
+scikit-learn>=1.5,<2
+plotly>=5.17,<8

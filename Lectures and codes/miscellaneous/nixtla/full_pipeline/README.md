@@ -10,9 +10,10 @@ we use all semester. The Streamlit app one folder up (`../streamlit_app.py`) is 
 | `df_statsforecast.py` | StatsForecast (classical econometrics) | ARIMA, AutoARIMA, AutoETS, Naive, SeasonalNaive, RandomWalkWithDrift |
 | `df_mlforecast.py` | MLForecast (machine learning) | LinearRegression, RandomForest, XGBoost, LightGBM, CatBoost |
 | `df_neuralforecast.py` | NeuralForecast (deep learning) | MLP, RNN, LSTM, GRU, NBEATS, NHITS, TCN |
+| `backtest.py` | all three, on the same windows | any of the above, plus Naive and SeasonalNaive as benchmarks |
 
-All three score with the same metrics (MAE, RMSE, MAPE). The fourth package, **utilsforecast**, holds the
-scorer and plots the other three share.
+All three modules score with the same metrics (MAE, RMSE, MAPE; MAPE skips actuals equal to 0). `backtest.py` and
+the app add MASE. The fourth package, **utilsforecast**, holds the scorer and plots the other three share.
 
 **Watch first:**
 
@@ -164,6 +165,13 @@ print(one["metrics"])          # {'mae': ..., 'rmse': ..., 'mape': ...}
 print(one["forecasts"].head()) # unique_id, ds, y_true, y_pred
 ```
 
+**MLForecast defaults follow the frequency.** Without `lags=`, `MLForecastForecaster` uses the last three periods
+plus one season back, `[1, 2, 3, season_length]` (so `[1, 2, 3, 12]` for monthly data, `[1, 2, 3, 7]` for daily).
+Without `date_features=`, daily data gets `dayofweek` and `month`, weekly data `month`, hourly data `hour` and
+`dayofweek`, monthly data none. The season length comes from `freq` unless you pass `season_length=`. Explicit
+`lags=` and `date_features=` always win (`date_features=[]` for none). Before 2027 the default was `[1, 12]` at
+every frequency.
+
 Run a module on its own (`python df_statsforecast.py`) to see its three examples. `multi_output_forecast` on
 StatsForecast raises `NotImplementedError` on purpose.
 
@@ -180,9 +188,71 @@ On the airline's differenced passenger counts, the robust scaler wrecked the rec
 Module 7 it is the other way round: with no scaler the networks barely learn, and the robust scaler wins clearly.
 So it depends on the scale of what you feed in: try both.
 
+**Check more than one seed.** Every NeuralForecast model here takes `random_seed=` (default 42; the app has a box for
+it). A network trained with seed 1 and seed 2 can differ by more than the gap between two models. Before you claim
+one network beats another, rerun with two or three seeds and report the spread.
+
 ---
 
-## 4. Setup
+## 4. Back-testing several models: `backtest.py`
+
+One train/test split is one draw. The final project asks for rolling back-tests: several windows, every model scored
+in each, averaged into a leaderboard. `backtest.py` is the shared building block. It runs StatsForecast, MLForecast
+and NeuralForecast `cross_validation` on the **same** windows and returns one long table.
+
+```python
+from backtest import rolling_backtest, score_backtest, make_leaderboard
+from statsforecast.models import AutoETS, AutoARIMA
+from sklearn.linear_model import LinearRegression
+from neuralforecast.models import MLP
+from mlforecast.target_transforms import Differences
+
+models = {
+    "statsforecast": [AutoETS(season_length=12), AutoARIMA(season_length=12)],
+    "mlforecast": {"LinearRegression": LinearRegression()},
+    "neuralforecast": [MLP(h=12, input_size=24, max_steps=300, random_seed=1)],
+}
+cv = rolling_backtest(df, models, h=12, n_windows=3, step_size=12, freq="MS", season_length=12,
+                      refit=False, mlforecast_kwargs={"target_transforms": [Differences([1, 12])]})
+# cv: unique_id, ds, cutoff, y, model, library, yhat, training, strategy
+scores = score_backtest(cv, df, season_length=12)   # MAE, RMSE, MAPE, MASE per model per window
+board = make_leaderboard(scores, sort_by="mase")     # mean and std across windows, beats_benchmark
+```
+
+What it handles for you:
+
+- **Same windows.** All three libraries get the same `h`, `n_windows` and `step_size`, and the function checks that
+  they produced the same cutoffs. `step_size=h` (the default) keeps the windows from overlapping.
+- **Benchmarks.** Naive and SeasonalNaive are always added, and the leaderboard says which models beat the better of
+  the two.
+- **How each model was trained.** `refit=False` trains every model once, on the data up to the first cutoff, and
+  then predicts each window from the real values before it. `refit=True` retrains at every cutoff. A dict sets it per
+  library. The `training` column records it, and `strategy` records recursive or direct.
+- **A NeuralForecast trap.** `NeuralForecast.cross_validation(refit=True)` does not train from scratch: it keeps
+  training the same network from the previous window's weights. With `refit=True`, `backtest.py` builds a fresh
+  network for every window instead.
+- **Metrics.** MAPE is in percent over the nonzero actuals. MASE divides the MAE by the in-sample error of a seasonal
+  naive forecast on the data up to each cutoff, so it is safe with zeros.
+
+Run `python backtest.py` for the AirPassengers example (`--refit` to retrain every window). What is left for you:
+choosing the models, running several seeds, and showing the leaderboard and plots in your app.
+
+## 5. Common pitfalls (from past projects)
+
+- **Compare apples to apples.** Same windows, same strategy, same refit rule for every model, or label the
+  difference. `backtest.py` does the first and records the other two.
+- **Always beat a benchmark,** and the harder of Naive and Seasonal Naive.
+- **Small gaps over few windows or one seed are noise.** Show the std across windows (and seeds) next to the mean.
+- **Leakage hides in preprocessing.** Fill, scale and transform after the split, using only data before each cutoff.
+  Forward fill only looks back; interpolation does not. Pass the raw series to `rolling_backtest` and put transforms
+  inside the models (`target_transforms`, `scaler_type`).
+- **Detect the frequency and tie lags and season to it.** Weekly data on Mondays is `W-MON`. Daily data needs
+  calendar features.
+- **MAPE breaks near zero.** Report MASE too.
+
+---
+
+## 6. Setup
 
 **Step by step for Mac and Windows: [`../README.md`](../README.md).** One conda environment (`nixtla`, Python 3.12)
 runs these modules, the Streamlit app and the notebooks in `individual models`. It also covers an NVIDIA GPU on

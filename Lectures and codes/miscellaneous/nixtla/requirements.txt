@@ -16,7 +16,7 @@ lightgbm>=4.0
 catboost>=1.2
 
 # Data and the Streamlit app
-pandas>=2.0
+pandas>=2.2               # the frequency aliases h, ME, QE, YE
 numpy>=1.26
 streamlit>=1.28
 plotly>=5.17
